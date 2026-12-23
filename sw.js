@@ -1,5 +1,5 @@
 // 雲蔵：アプリの画面を覚えておく仕組み（写真や動画は覚えない）
-const CACHE = 'jisaku-cloud-v6';
+const CACHE = 'jisaku-cloud-v7';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -47,7 +47,7 @@ self.addEventListener('fetch', event => {
 // 動画はディスクキャッシュに入れない。推測できない一時URLだけをプレイヤーに渡す。
 const mediaRoot = new URL('./__video__/', self.location.href).href;
 const sessions = new Map();
-const BLOCK = 8 * 1024 * 1024;
+const BLOCK = 2 * 1024 * 1024;
 function release(s) {
   s.controller.abort();
   s.parts.clear();
@@ -71,12 +71,16 @@ self.addEventListener('message', event => {
     parts:new Map(), controller:new AbortController()};
   sessions.set(s.key,s);
   touch(s);
-  port.onmessage = e => { if (e.data === 'close') release(s); else touch(s); };
+  port.onmessage = e => {
+    if (e.data === 'close') return release(s);
+    if (e.data === 'play' || e.data === 'pause') s.playing = e.data === 'play';
+    touch(s);
+  };
   port.postMessage({url:mediaRoot+s.key});
   event.waitUntil(warm(s));
 });
 async function warm(s) {
-  const target = Math.min(s.size, 4*BLOCK);
+  const target = Math.min(s.size, BLOCK);
   try {
     for (let i=0;i*BLOCK<target;i++) {
       await block(s,i);
@@ -113,7 +117,11 @@ function block(s,i) {
     }
   })();
   s.parts.set(i,job);
-  while(s.parts.size>8) s.parts.delete(s.parts.keys().next().value);
+  // Keep the header and last block for repeated metadata requests.
+  while(s.parts.size>16) {
+    const oldest = Array.from(s.parts.keys()).find(n=>n!==0 && n!==Math.floor((s.size-1)/BLOCK));
+    s.parts.delete(oldest);
+  }
   job.catch(()=>{if(s.parts.get(i)===job)s.parts.delete(i);});
   return job;
 }
@@ -134,6 +142,7 @@ function serveVideo(s,req) {
   let cancelled=false;
   const body=req.method==='HEAD'?null:new ReadableStream({
     async pull(controller) {
+      if(cancelled || req.signal.aborted) { controller.close(); return; }
       const i=Math.floor(pos/BLOCK);
       try {
         const data=await block(s,i);
@@ -143,10 +152,10 @@ function serveVideo(s,req) {
         controller.enqueue(data.slice(pos-i*BLOCK,next-i*BLOCK));
         pos=next;
         if(pos>end) controller.close();
-        else for(let n=i+1;n<=i+3 && n*BLOCK<=end;n++)block(s,n).catch(()=>{});
+        else if(s.playing && (i+1)*BLOCK<=end) block(s,i+1).catch(()=>{});
       } catch(e) {if(!cancelled)controller.error(e);}
     },
     cancel() {cancelled=true;}
-  });
+  }, {highWaterMark:0});
   return new Response(body,{status:range?206:200,headers});
 }

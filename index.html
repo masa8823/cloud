@@ -168,7 +168,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.4.1';
+const APP_VER = '1.5';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -420,7 +420,14 @@ async function doOps(ops, msg) {
   catch (e) { toast(e.message); return false; }
 }
 async function reload(quiet) {
-  try { S.ix = await api('/index'); render(); }
+  const previous = S.ix, token = S.tok;
+  try {
+    const next = await api('/index');
+    if (S.tok !== token || S.ix !== previous) return;
+    if (quiet && !$('#list [data-act="reload"]') && JSON.stringify(previous) === JSON.stringify(next)) return;
+    S.ix = next;
+    render();
+  }
   catch (e) { if (!quiet) showLoadError(e.message); }
 }
 function showLoadError(msg) {
@@ -719,7 +726,7 @@ function playOriginal(st,it) {
   const src = rawUrl(it.id);
   const panel = $('#moviePanel'), label = $('#movieStatus'), bar = $('#movieBar');
   const button = $('#movieMode');
-  st.innerHTML = '<video controls playsinline preload="auto" aria-label="動画"></video>';
+  st.innerHTML = '<video controls playsinline preload="metadata" aria-label="動画"></video>';
   const v = st.querySelector('video');
   let port, timer, beat, closed=false, direct=false, attached=false, warmPct=0;
   capturePreview(v,it,()=>closed);
@@ -744,6 +751,9 @@ function playOriginal(st,it) {
     v.crossOrigin='anonymous'; v.src=src; v.load();
   }
   button.onclick=nativeMode;
+  for (const name of ['play','pause','ended']) {
+    v.addEventListener(name,()=>port?.postMessage(v.paused || v.ended ? 'pause' : 'play'));
+  }
   function report() {
     if(closed || v.error || (!direct && warmPct<100 && v.paused && !v.currentTime))return;
     let ahead=0;
