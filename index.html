@@ -31,7 +31,7 @@ input{font:16px var(--font);color:var(--ink)}
 .srch{margin:8px 16px 4px;height:36px;border-radius:10px;background:var(--fill);display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--muted)}
 .srch input{flex:1;border:0;background:none;height:36px;outline:none}
 .srch svg{width:16px;height:16px;flex:none}
-#list{flex:1 1 0;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:12px}
+#list{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px}
 .sec{font-size:13px;color:var(--muted);padding:14px 16px 4px}
 .li{display:flex;align-items:center;gap:12px;padding:0 0 0 16px;min-height:60px;cursor:pointer}
 .li:active{background:var(--fill)}
@@ -76,7 +76,7 @@ input{font:16px var(--font);color:var(--ink)}
 #lGo{width:100%;height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;margin-top:8px}
 #lErr{color:var(--red);font-size:14px;margin-top:12px;min-height:20px}
 /* 下から出るメニュー */
-#ov{position:fixed;inset:0;background:var(--dim);display:flex;flex-direction:column;justify-content:flex-end;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:20}
+#ov{position:absolute;inset:0;background:var(--dim);display:flex;flex-direction:column;justify-content:flex-end;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:20}
 .sh{background:var(--sheet);border-radius:14px;overflow:hidden;margin-top:8px;max-height:70vh;overflow-y:auto;max-width:500px;width:100%;margin-left:auto;margin-right:auto}
 .sh .st{font-size:13px;color:var(--muted);text-align:center;padding:14px 16px;white-space:pre-line;border-bottom:1px solid var(--line)}
 .sh button{display:block;width:100%;min-height:56px;font-size:19px;border-bottom:1px solid var(--line);padding:0 16px}
@@ -87,7 +87,7 @@ input{font:16px var(--font);color:var(--ink)}
 .sh .ask{padding:16px}
 .sh .ask input{width:100%;height:44px;border-radius:10px;border:0;background:var(--fill);padding:0 12px}
 /* 見るところ */
-#vw{position:fixed;inset:0;background:#000;color:#fff;z-index:10;display:flex;flex-direction:column}
+#vw{position:absolute;inset:0;background:#000;color:#fff;z-index:10;display:flex;flex-direction:column}
 #vw .vt{display:flex;align-items:center;gap:8px;padding:env(safe-area-inset-top) 8px 0;height:calc(48px + env(safe-area-inset-top))}
 #vw .vt button,#vw .vb button{color:#fff}
 #vName{flex:1;text-align:center;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -98,8 +98,8 @@ input{font:16px var(--font);color:var(--ink)}
 #vw .vb{display:flex;justify-content:space-around;padding-bottom:env(safe-area-inset-bottom)}
 #vw .vb button{flex:1;min-height:52px;font-size:16px}
 #vw .vb button:disabled{opacity:.3;color:#fff}
-#toast{position:fixed;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(40,40,44,.94);color:#fff;font-size:14px;padding:10px 16px;border-radius:12px;max-width:86vw;z-index:30;text-align:center;pointer-events:none}
-#busy{position:fixed;inset:0;background:var(--dim);display:flex;align-items:center;justify-content:center;z-index:25}
+#toast{position:absolute;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(40,40,44,.94);color:#fff;font-size:14px;padding:10px 16px;border-radius:12px;max-width:86vw;z-index:30;text-align:center;pointer-events:none}
+#busy{position:absolute;inset:0;background:var(--dim);display:flex;align-items:center;justify-content:center;z-index:25}
 #busy div{background:var(--sheet);border-radius:14px;padding:20px 24px;font-size:15px;max-width:80vw;text-align:center}
 @media(prefers-reduced-motion:reduce){.pb span{transition:none}}
 #moviePanel{display:flex;align-items:center;gap:8px;padding:0 16px;color:#dedee6;font-size:13px}
@@ -111,7 +111,7 @@ input{font:16px var(--font);color:var(--ink)}
 @media (orientation:portrait) and (display-mode:standalone) and (pointer:coarse){
   :root{--top:max(60px,env(safe-area-inset-top,0px))}
 }
-body{position:fixed;inset:0;height:100%;height:100dvh}
+body{position:relative;height:100%;height:var(--view-height,100dvh)}
 #main{padding-top:var(--top);overflow:hidden}
 .nav{flex:0 0 44px}
 #vw .vt{padding-top:var(--top);height:calc(48px + var(--top));flex-shrink:0}
@@ -168,8 +168,43 @@ body{position:fixed;inset:0;height:100%;height:100dvh}
 
 <script>
 {
-const APP_VER = '1.4';
+const APP_VER = '1.4.1';
 const $ = s => document.querySelector(s);
+// Keep overlays and content in the same coordinate system after rotation.
+{
+  const view = window.visualViewport;
+  let frame, settle, late;
+  function sync() {
+    if (view && Math.abs(view.scale - 1) > .01) return;
+    const typing = document.activeElement?.matches('input,textarea,[contenteditable=true]');
+    const height = Math.round(Math.min(innerHeight, view?.height || innerHeight));
+    if (height > 0 && document.body.style.getPropertyValue('--view-height') !== height+'px')
+      document.body.style.setProperty('--view-height',height+'px');
+    if (!typing && (scrollX || scrollY || view?.offsetTop || view?.offsetLeft))
+      window.scrollTo(0,0);
+  }
+  function schedule() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(sync);
+    clearTimeout(settle);
+    settle = setTimeout(sync,250);
+  }
+  function rotate() {
+    schedule();
+    clearTimeout(late);
+    late = setTimeout(sync,750);
+  }
+  window.addEventListener('resize',schedule);
+  window.addEventListener('orientationchange',rotate);
+  window.addEventListener('pageshow',rotate);
+  screen.orientation?.addEventListener?.('change',rotate);
+  view?.addEventListener('resize',schedule);
+  view?.addEventListener('scroll',schedule);
+  document.addEventListener('focusout',schedule);
+  document.addEventListener('fullscreenchange',rotate);
+  document.addEventListener('webkitendfullscreen',rotate,true);
+  schedule();
+}
 const LS = localStorage;
 const S = {
   url: LS.getItem('cl:url') || '', tok: LS.getItem('cl:tok') || '', ix: null,
@@ -794,6 +829,15 @@ $('#vInfo').addEventListener('click', () => {
 // 指で拡大・移動・左右にめくる（写真のとき）
 {
   const st = $('#vStage'); let g = null, lastTap = 0;
+  function cancelGesture() {
+    lastTap = 0;
+    if (!g) return;
+    g = null;
+    const img = st.querySelector('img');
+    if (img) { Z.s=1; Z.x=Z.y=0; applyZ(img); }
+  }
+  st.addEventListener('touchcancel',cancelGesture);
+  window.addEventListener('orientationchange',cancelGesture);
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   st.addEventListener('touchstart', e => {
     const img = st.querySelector('img'); if (!img) return;
