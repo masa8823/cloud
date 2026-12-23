@@ -4,12 +4,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="クラウド">
+<meta name="apple-mobile-web-app-title" content="雲蔵">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>クラウド</title>
+<title>雲蔵</title>
 <style>
 :root{--bg:#fff;--ink:#111113;--muted:#6C6C70;--line:#E3E3E8;--accent:#007AFF;--fill:#EEEEF0;--bar:#F9F9F9;--red:#FF3B30;--sheet:#fff;--dim:rgba(0,0,0,.35);
 --font:-apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;color-scheme:light dark}
@@ -70,6 +70,7 @@ input{font:16px var(--font);color:var(--ink)}
 /* ログイン */
 #login{height:100%;display:flex;flex-direction:column;justify-content:center;padding:24px max(24px,env(safe-area-inset-left));max-width:440px;margin:0 auto}
 #login h1{font-size:32px;margin-bottom:24px}
+#login h1 small{display:block;font-size:15px;font-weight:400;color:var(--muted);letter-spacing:.06em;margin-top:2px}
 #login label{display:block;font-size:13px;color:var(--muted);margin-bottom:16px}
 #login input{display:block;width:100%;height:44px;border-radius:10px;border:0;background:var(--fill);padding:0 12px;margin-top:6px}
 #lGo{width:100%;height:50px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;margin-top:8px}
@@ -117,7 +118,7 @@ input{font:16px var(--font);color:var(--ink)}
 </svg>
 
 <div id="login" hidden>
- <h1>クラウド</h1>
+ <h1>雲蔵<small>Kumogura</small></h1>
  <label for="lUrl">門番のURL<input id="lUrl" type="url" inputmode="url" placeholder="https://〜.workers.dev" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
  <label for="lPw">パスワード<input id="lPw" type="password" autocomplete="current-password"></label>
  <button id="lGo">ログイン</button>
@@ -148,7 +149,7 @@ input{font:16px var(--font);color:var(--ink)}
 
 <script>
 {
-const APP_VER = '1.0';
+const APP_VER = '1.1';
 const $ = s => document.querySelector(s);
 const LS = localStorage;
 const S = {
@@ -416,7 +417,7 @@ function sortSheet() {
 }
 function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
-  sheet(`クラウド 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n（無料の10GBに余裕を残して止めています）`, [
+  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n（無料の10GBに余裕を残して止めています）`, [
     { t: '目録を読み込み直す', fn: () => reload() },
     { t: 'ログアウト', red: true, fn: () => logout('') }
   ]);

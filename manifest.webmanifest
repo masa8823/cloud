@@ -1,6 +1,6 @@
 {
-  "name": "クラウド",
-  "short_name": "クラウド",
+  "name": "雲蔵 Kumogura",
+  "short_name": "雲蔵",
   "description": "写真・動画・PDFを置いておく、自分専用のクラウド",
   "lang": "ja",
   "start_url": "./",
