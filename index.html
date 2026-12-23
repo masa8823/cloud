@@ -5,7 +5,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="雲蔵">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -106,6 +106,17 @@ input{font:16px var(--font);color:var(--ink)}
 #moviePanel>div{flex:1}#movieBar{display:block;width:100%;height:6px;accent-color:#61baff}
 #movieMode{color:#80caff;font-size:13px}
 #vStage{min-height:0}
+
+:root{--top:env(safe-area-inset-top,0px)}
+@media (orientation:portrait) and (display-mode:standalone) and (pointer:coarse){
+  :root{--top:max(60px,env(safe-area-inset-top,0px))}
+}
+body{position:fixed;inset:0;height:100%;height:100dvh}
+#main{padding-top:var(--top);overflow:hidden}
+.nav{flex:0 0 44px}
+#vw .vt{padding-top:var(--top);height:calc(48px + var(--top));flex-shrink:0}
+.th.v:empty{background:linear-gradient(145deg,#64748b,#334155)}
+.th.v:empty:before{content:'VIDEO';display:block;color:white;font:bold 10px/36px var(--font);text-align:center}
 </style>
 </head>
 <body>
@@ -157,7 +168,7 @@ input{font:16px var(--font);color:var(--ink)}
 
 <script>
 {
-const APP_VER = '1.3';
+const APP_VER = '1.4';
 const $ = s => document.querySelector(s);
 const LS = localStorage;
 const S = {
@@ -280,6 +291,7 @@ function row(it, sub) {
   const k = kind(it);
   let ic;
   if (k === 'dir') ic = '<svg class="ic"><use href="#fold"/></svg>';
+  else if (k === 'vid' && poster(it)) ic = '<span class="th v"><img alt="" src="'+poster(it)+'"></span>';
   else if ((k === 'img' || k === 'vid') && it.th) ic = `<span class="th${k === 'vid' ? ' v' : ''}"><img loading="lazy" decoding="async" alt="" src="${esc(thumbUrl(it.id))}"></span>`;
   else if (k === 'pdf') ic = '<span class="th pdf"><i></i><b>PDF</b></span>';
   else if (k === 'vid') ic = '<span class="th v"></span>';
@@ -578,6 +590,13 @@ function drawJpeg(src, w, h, max, q, square) {
   const g = c.getContext('2d');
   g.imageSmoothingQuality = 'high';
   g.drawImage(src, sx, sy, sw, sh, 0, 0, cw, ch);
+  if (src.tagName === 'VIDEO') {
+    const pixels = g.getImageData(0,0,cw,ch).data;
+    let bright = 0;
+    for (let i=0;i<pixels.length;i+=16)
+      if (Math.max(pixels[i],pixels[i+1],pixels[i+2]) > 24) bright++;
+    if (bright < Math.max(1,cw*ch/400)) throw Error('暗いフレーム');
+  }
   return new Promise((res, rej) => c.toBlob(b => { c.width = c.height = 0; b ? res(b) : rej(new Error('変換できません')); }, 'image/jpeg', q));
 }
 async function prepImage(f, shrink) {
@@ -600,10 +619,15 @@ function videoInfo(f) {
     const fin = (r, e) => { if (done) return; done = true; clearTimeout(t); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); e ? rej(e) : res(r); };
     const t = setTimeout(() => fin(null, new Error('timeout')), 8000);
     v.muted = true; v.playsInline = true; v.preload = 'auto';
-    v.onloadedmetadata = () => { v.currentTime = Math.min(.5, (v.duration || 1) / 2); };
+    const samples = [.6, 2, 5];
+    function seek() {
+      const t = samples.shift();
+      v.currentTime = Math.min(t, (v.duration || 1) * (t < 1 ? .3 : t < 3 ? .6 : .85));
+    }
+    v.onloadedmetadata = seek;
     v.onseeked = async () => {
       try { fin({ thumb: await drawJpeg(v, v.videoWidth, v.videoHeight, 200, .72, true), du: v.duration, w: v.videoWidth, h: v.videoHeight }); }
-      catch (e) { fin({ thumb: null, du: v.duration }); }
+      catch (e) { if (!done && samples.length) seek(); else fin({ thumb: null, du: v.duration }); }
     };
     v.onerror = () => fin(null, new Error('動画を読めません'));
     v.src = u;
@@ -622,6 +646,40 @@ function openItem(it) {
 const Z = { s: 1, x: 0, y: 0 };
 function applyZ(img, anim) { img.style.transition = anim ? 'transform .2s' : 'none'; img.style.transform = `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`; }
 let stopMovie = () => {};
+// Reuse decoded preview frames without fetching the original again.
+const posterKey = it => 'cl:poster:' + JSON.stringify([S.url,it.id,it.s]);
+function poster(it) {
+  const data = LS.getItem(posterKey(it));
+  return data && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data) ? data : '';
+}
+function posterKeys() { return Object.keys(LS).filter(k=>k.startsWith('cl:poster:')); }
+function capturePreview(v,it,closed) {
+  if (poster(it)) return;
+  let busy=false, tries=0, last=-1;
+  async function sample() {
+    if (closed() || busy || v.readyState<2 || !v.videoWidth || Math.abs(v.currentTime-last)<.45) return;
+    last=v.currentTime;
+    busy=true;
+    try {
+      const blob=await drawJpeg(v,v.videoWidth,v.videoHeight,160,.74,true);
+      const data=await new Promise((resolve,reject)=>{
+        const r=new FileReader();
+        r.onload=()=>resolve(r.result); r.onerror=reject; r.readAsDataURL(blob);
+      });
+      if (closed()) return;
+      const box=Array.from(document.querySelectorAll('#list .li')).find(el=>el.dataset.id===it.id)?.querySelector('.th.v');
+      if (box) { const img=new Image(); img.alt=''; img.src=data; box.replaceChildren(img); }
+      const keys=posterKeys();
+      if (keys.length>=40) LS.removeItem(keys[0]);
+      LS.setItem(posterKey(it),data);
+      stop();
+    } catch (err) { if (++tries>=12 ) stop(); }
+    finally { busy=false; }
+  }
+  const events=['loadeddata','timeupdate','seeked'];
+  function stop(){ events.forEach(e=>v.removeEventListener(e,sample)); }
+  events.forEach(e=>v.addEventListener(e,sample));
+}
 function playOriginal(st,it) {
   const src = rawUrl(it.id);
   const panel = $('#moviePanel'), label = $('#movieStatus'), bar = $('#movieBar');
@@ -629,6 +687,7 @@ function playOriginal(st,it) {
   st.innerHTML = '<video controls playsinline preload="auto" aria-label="動画"></video>';
   const v = st.querySelector('video');
   let port, timer, beat, closed=false, direct=false, attached=false, warmPct=0;
+  capturePreview(v,it,()=>closed);
   panel.hidden=false; button.hidden=false; bar.hidden=false; bar.value=0;
   button.textContent='通常再生に切替';
   label.textContent='先読みを準備中…';
@@ -647,7 +706,7 @@ function playOriginal(st,it) {
     direct=true; disconnect(); button.hidden=true; bar.hidden=true;
     label.textContent='通常再生 • 再生ボタンを押してください';
     if(at>0)v.addEventListener('loadedmetadata',()=>{if(!closed)v.currentTime=at;},{once:true});
-    v.src=src; v.load();
+    v.crossOrigin='anonymous'; v.src=src; v.load();
   }
   button.onclick=nativeMode;
   function report() {
@@ -665,7 +724,7 @@ function playOriginal(st,it) {
     v.addEventListener(name,report);
   v.onerror=()=>{
     if(closed)return;
-    if(!direct)nativeMode();else label.textContent='再生できません。開き直してください';
+    if(!direct)nativeMode();else if(v.hasAttribute('crossorigin')) {v.removeAttribute('crossorigin');v.src=src;v.load();} else label.textContent='再生できません。開き直してください';
   };
   const sw=navigator.serviceWorker?.controller;
   if(!sw || !it.s || !window.MessageChannel || !window.ReadableStream) return nativeMode();
@@ -814,6 +873,7 @@ $('#q').addEventListener('input', e => { S.q = e.target.value; renderList(); });
 
 // ---------- ログイン ----------
 function logout(msg) {
+  posterKeys().forEach(k=>LS.removeItem(k));
   S.tok = ''; LS.removeItem('cl:tok'); S.ix = null; S.sel = null; S.cur = '';
   closeV(); if (ovDone) closeOv(-1);
   $('#main').hidden = true; $('#login').hidden = false;

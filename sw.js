@@ -1,5 +1,5 @@
 // 雲蔵：アプリの画面を覚えておく仕組み（写真や動画は覚えない）
-const CACHE = 'jisaku-cloud-v4';
+const CACHE = 'jisaku-cloud-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
