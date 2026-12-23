@@ -102,6 +102,10 @@ input{font:16px var(--font);color:var(--ink)}
 #busy{position:fixed;inset:0;background:var(--dim);display:flex;align-items:center;justify-content:center;z-index:25}
 #busy div{background:var(--sheet);border-radius:14px;padding:20px 24px;font-size:15px;max-width:80vw;text-align:center}
 @media(prefers-reduced-motion:reduce){.pb span{transition:none}}
+#moviePanel{display:flex;align-items:center;gap:8px;padding:0 16px;color:#dedee6;font-size:13px}
+#moviePanel>div{flex:1}#movieBar{display:block;width:100%;height:6px;accent-color:#61baff}
+#movieMode{color:#80caff;font-size:13px}
+#vStage{min-height:0}
 </style>
 </head>
 <body>
@@ -138,6 +142,10 @@ input{font:16px var(--font);color:var(--ink)}
 <div id="vw" hidden>
  <div class="vt"><button id="vClose">閉じる</button><div id="vName"></div><button id="vInfo" aria-label="情報">情報</button></div>
  <div id="vStage"></div>
+ <div id="moviePanel" hidden>
+   <div><span id="movieStatus"></span><progress id="movieBar" max="100" value="0" aria-label="冒頭の先読み"></progress></div>
+   <button id="movieMode" type="button">通常再生に切替</button>
+ </div>
  <div class="vb"><button id="vPrev" aria-label="前へ">‹ 前</button><button id="vSave">保存</button><button id="vDel">削除</button><button id="vNext" aria-label="次へ">次 ›</button></div>
 </div>
 
@@ -149,7 +157,7 @@ input{font:16px var(--font);color:var(--ink)}
 
 <script>
 {
-const APP_VER = '1.1';
+const APP_VER = '1.3';
 const $ = s => document.querySelector(s);
 const LS = localStorage;
 const S = {
@@ -325,8 +333,9 @@ function renderBar() {
   }
 }
 function renderMeter() {
-  const u = S.ix.used || 0, l = S.ix.limit || 9.5e9, r = Math.min(1, u / l);
+  const u = S.ix.used || 0, l = S.ix.limit || 9.5e9, r = Math.min(1, S.ix.storage ? S.ix.storage.blomp / S.ix.storage.blompLimit : u / l);
   $('#mTx').textContent = `${fmtSize(u)} / ${fmtSize(l)}`;
+  if (S.ix.storage) $('#mTx').textContent = 'Blomp 空き ' + fmtSize(Math.max(0,S.ix.storage.blompLimit-S.ix.storage.blomp)) + "（単独保存）";
   $('#mPb').style.width = (r * 100).toFixed(1) + '%';
   $('#meter').className = 'meter' + (r >= .97 ? ' full' : r >= .9 ? ' hi' : '');
 }
@@ -417,7 +426,7 @@ function sortSheet() {
 }
 function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
-  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n（無料の10GBに余裕を残して止めています）`, [
+  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}`, [
     { t: '目録を読み込み直す', fn: () => reload() },
     { t: 'ログアウト', red: true, fn: () => logout('') }
   ]);
@@ -612,13 +621,87 @@ function openItem(it) {
 }
 const Z = { s: 1, x: 0, y: 0 };
 function applyZ(img, anim) { img.style.transition = anim ? 'transform .2s' : 'none'; img.style.transform = `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`; }
+let stopMovie = () => {};
+function playOriginal(st,it) {
+  const src = rawUrl(it.id);
+  const panel = $('#moviePanel'), label = $('#movieStatus'), bar = $('#movieBar');
+  const button = $('#movieMode');
+  st.innerHTML = '<video controls playsinline preload="auto" aria-label="動画"></video>';
+  const v = st.querySelector('video');
+  let port, timer, beat, closed=false, direct=false, attached=false, warmPct=0;
+  panel.hidden=false; button.hidden=false; bar.hidden=false; bar.value=0;
+  button.textContent='通常再生に切替';
+  label.textContent='先読みを準備中…';
+  function disconnect() {
+    clearTimeout(timer); clearInterval(beat);
+    if(port) {port.onmessage=null;port.postMessage('close');port.close();port=null;}
+  }
+  stopMovie=()=>{
+    closed=true; disconnect(); button.onclick=null; panel.hidden=true;
+    v.pause(); v.removeAttribute('src'); v.load();
+    stopMovie=()=>{};
+  };
+  function nativeMode() {
+    if(closed || direct)return;
+    const at=v.currentTime;
+    direct=true; disconnect(); button.hidden=true; bar.hidden=true;
+    label.textContent='通常再生 • 再生ボタンを押してください';
+    if(at>0)v.addEventListener('loadedmetadata',()=>{if(!closed)v.currentTime=at;},{once:true});
+    v.src=src; v.load();
+  }
+  button.onclick=nativeMode;
+  function report() {
+    if(closed || v.error || (!direct && warmPct<100 && v.paused && !v.currentTime))return;
+    let ahead=0;
+    for(let i=0;i<v.buffered.length;i++)
+      if(v.buffered.start(i)<=v.currentTime+0.05 && v.buffered.end(i)>=v.currentTime)
+        ahead=v.buffered.end(i)-v.currentTime;
+    const mode=direct?'通常再生':'先読み再生';
+    label.textContent=v.ended?'再生終了':mode+' • '+(v.paused && !v.currentTime?'▶ で再生':
+      v.readyState<3 && !v.paused?'読み込み中…':Math.floor(ahead)+'秒先まで読込済み');
+    if(warmPct===100 || direct || !v.paused)bar.hidden=true;
+  }
+  for(const name of ['waiting','playing','timeupdate','progress','ended','loadedmetadata'])
+    v.addEventListener(name,report);
+  v.onerror=()=>{
+    if(closed)return;
+    if(!direct)nativeMode();else label.textContent='再生できません。開き直してください';
+  };
+  const sw=navigator.serviceWorker?.controller;
+  if(!sw || !it.s || !window.MessageChannel || !window.ReadableStream) return nativeMode();
+  const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+  const ch=new MessageChannel();port=ch.port1;
+  let url;
+  timer=setTimeout(nativeMode,2500);
+  port.onmessage=({data})=>{
+    if(closed || direct)return;
+    if(data.failed)return nativeMode();
+    if(data.url){
+      url=data.url;clearTimeout(timer);timer=setTimeout(nativeMode,22000);
+      beat=setInterval(()=>port?.postMessage('active'),45000);
+      label.textContent='冒頭を先読み中 0%';
+    }
+    if(url && data.percent){
+      warmPct=data.percent;bar.value=warmPct;
+      if(!attached) {
+        attached=true;clearTimeout(timer);
+        v.src=url;v.load();
+      }
+      if(v.paused && !v.currentTime)label.textContent='冒頭を先読み中 '+warmPct+'% • ▶ で再生';
+      if(warmPct===100)report();
+    }
+  };
+  try {sw.postMessage({type:'kumogura-video-13',key,src,size:it.s,mime:it.m},[ch.port2]);}
+  catch {nativeMode();}
+}
 function showV() {
+  stopMovie();
   const { list, i } = S.v, it = list[i], st = $('#vStage');
   Z.s = 1; Z.x = 0; Z.y = 0;
   $('#vName').textContent = it.n;
   $('#vPrev').disabled = i <= 0; $('#vNext').disabled = i >= list.length - 1;
   if (kind(it) === 'vid') {
-    st.innerHTML = `<video controls playsinline preload="metadata" src="${esc(rawUrl(it.id))}"></video>`;
+    playOriginal(st,it);
   } else {
     st.innerHTML = `<div class="ld">読み込み中…</div><img alt="" draggable="false" src="${esc(rawUrl(it.id))}">`;
     const img = st.querySelector('img');
@@ -626,7 +709,7 @@ function showV() {
     img.onerror = () => { const l = st.querySelector('.ld'); l && (l.textContent = '読み込めませんでした'); };
   }
 }
-function closeV() { $('#vStage').innerHTML = ''; $('#vw').hidden = true; S.v = null; }
+function closeV() { stopMovie(); $('#vStage').innerHTML = ''; $('#vw').hidden = true; S.v = null; }
 function stepV(d) { if (!S.v) return; const j = S.v.i + d; if (j < 0 || j >= S.v.list.length) return; S.v.i = j; showV(); }
 $('#vClose').addEventListener('click', closeV);
 $('#vPrev').addEventListener('click', () => stepV(-1));
