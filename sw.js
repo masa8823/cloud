@@ -1,5 +1,5 @@
 // 雲蔵：アプリの画面を覚えておく仕組み（写真や動画は覚えない）
-const CACHE = 'jisaku-cloud-v7';
+const CACHE = 'jisaku-cloud-v8';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -47,7 +47,7 @@ self.addEventListener('fetch', event => {
 // 動画はディスクキャッシュに入れない。推測できない一時URLだけをプレイヤーに渡す。
 const mediaRoot = new URL('./__video__/', self.location.href).href;
 const sessions = new Map();
-const BLOCK = 2 * 1024 * 1024;
+const BLOCK = 1024 * 1024;
 function release(s) {
   s.controller.abort();
   s.parts.clear();
@@ -118,7 +118,7 @@ function block(s,i) {
   })();
   s.parts.set(i,job);
   // Keep the header and last block for repeated metadata requests.
-  while(s.parts.size>16) {
+  while(s.parts.size>32) {
     const oldest = Array.from(s.parts.keys()).find(n=>n!==0 && n!==Math.floor((s.size-1)/BLOCK));
     s.parts.delete(oldest);
   }
@@ -145,14 +145,19 @@ function serveVideo(s,req) {
       if(cancelled || req.signal.aborted) { controller.close(); return; }
       const i=Math.floor(pos/BLOCK);
       try {
-        const data=await block(s,i);
+        const current=block(s,i);
+        // Start the next two ranges while the requested range is in flight.
+        if (s.playing && !cancelled) {
+          for (let n=i+1;n<=i+2 && n*BLOCK<=end;n++) block(s,n).catch(()=>{});
+        }
+        const data=await current;
         if(cancelled)return;
         touch(s);
         const next=Math.min(end+1,(i+1)*BLOCK);
         controller.enqueue(data.slice(pos-i*BLOCK,next-i*BLOCK));
         pos=next;
         if(pos>end) controller.close();
-        else if(s.playing && (i+1)*BLOCK<=end) block(s,i+1).catch(()=>{});
+
       } catch(e) {if(!cancelled)controller.error(e);}
     },
     cancel() {cancelled=true;}

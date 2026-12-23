@@ -168,7 +168,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.5';
+const APP_VER = '1.5.1';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -728,7 +728,7 @@ function playOriginal(st,it) {
   const button = $('#movieMode');
   st.innerHTML = '<video controls playsinline preload="metadata" aria-label="動画"></video>';
   const v = st.querySelector('video');
-  let port, timer, beat, closed=false, direct=false, attached=false, warmPct=0;
+  let port, timer, beat, closed=false, direct=false, warmPct=0;
   capturePreview(v,it,()=>closed);
   panel.hidden=false; button.hidden=false; bar.hidden=false; bar.value=0;
   button.textContent='通常再生に切替';
@@ -782,15 +782,13 @@ function playOriginal(st,it) {
     if(data.failed)return nativeMode();
     if(data.url){
       url=data.url;clearTimeout(timer);timer=setTimeout(nativeMode,22000);
+      v.src=url;v.load();
       beat=setInterval(()=>port?.postMessage('active'),45000);
       label.textContent='冒頭を先読み中 0%';
     }
     if(url && data.percent){
       warmPct=data.percent;bar.value=warmPct;
-      if(!attached) {
-        attached=true;clearTimeout(timer);
-        v.src=url;v.load();
-      }
+      clearTimeout(timer);
       if(v.paused && !v.currentTime)label.textContent='冒頭を先読み中 '+warmPct+'% • ▶ で再生';
       if(warmPct===100)report();
     }
