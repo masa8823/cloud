@@ -172,7 +172,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.11';
+const APP_VER = '1.12';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -403,7 +403,8 @@ function renderMeter() {
   const st = S.ix.storage;
   const here = k => (st.next || 'blomp') === k ? '新しいファイルはここ' : '';
   $('#meter').innerHTML = st
-    ? meterRow('B2', st.b2, st.b2Limit) + (st.r2Limit ? meterRow('R2', st.r2, st.r2Limit, here('r2')) : '') + meterRow('Blomp', st.blomp, st.blompLimit, here('blomp'))
+    ? meterRow('B2', st.b2, st.b2Limit) + (st.r2Limit ? meterRow('R2', st.r2, st.r2Limit, here('r2')) : '')
+      + (st.koofrLimit ? meterRow('Koofr', st.koofr, st.koofrLimit, here('koofr')) : '') + meterRow('Blomp', st.blomp, st.blompLimit, here('blomp'))
     : meterRow('', S.ix.used || 0, S.ix.limit || 9.5e9);
 }
 
@@ -502,11 +503,18 @@ function backupLine(bk) {
   if (!bk || !/^\d{4}-\d\d-\d\d$/.test(bk.d || '')) return '目録の控え：まだありません';
   const [, m, d] = bk.d.split('-').map(Number);
   const r2 = 'r2' in bk ? `R2 ${bk.r2 ? '○' : '×'}・` : '';
-  return `目録の控え：${m}/${d}（B2 ${bk.b2 ? '○' : '×'}・${r2}Blomp ${bk.bl ? '○' : '×'}）`;
+  const kf = 'kf' in bk ? `Koofr ${bk.kf ? '○' : '×'}・` : '';
+  return `目録の控え：${m}/${d}（B2 ${bk.b2 ? '○' : '×'}・${r2}${kf}Blomp ${bk.bl ? '○' : '×'}）`;
+}
+function storageLines(st) {   // 設定の画面の倉庫ごとの行。「今ここに入れる」は門番の next が指す倉庫
+  const now = k => (st.next || 'blomp') === k ? '（新規・今ここに入れる）' : '（新規）';
+  const row = (name, used, limit) => '\n' + name + ' ' + fmtSize(used) + ' / ' + fmtSize(limit);
+  return row('B2（既存）', st.b2, st.b2Limit) + (st.r2Limit ? row('R2' + now('r2'), st.r2, st.r2Limit) : '')
+    + (st.koofrLimit ? row('Koofr' + now('koofr'), st.koofr, st.koofrLimit) : '') + row('Blomp' + now('blomp'), st.blomp, st.blompLimit);
 }
 function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
-  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + (S.ix.storage.r2Limit ? '\nR2（新規・先に使う） ' + fmtSize(S.ix.storage.r2) + ' / ' + fmtSize(S.ix.storage.r2Limit) : '') + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}\n${backupLine(S.ix.backup)}`, [
+  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}${S.ix.storage ? storageLines(S.ix.storage) + '\n自動で二重保存されません。' : '\nB2のみ'}\n${backupLine(S.ix.backup)}`, [
     { t: '目録を読み込み直す', fn: () => reload() },
     { t: '倉庫を点検する', fn: inspectStores },
     { t: 'ログアウト', red: true, fn: () => logout('') }
@@ -517,9 +525,9 @@ function settingsSheet() {
 function fmtMD(t) { const d = new Date(t); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate(); }
 function checkReport(c) {
   const L = [], at = new Date(c.at || Date.now()), p2 = n => String(n).padStart(2, '0');
-  const sn = st => st === 'b2' ? 'B2' : st === 'r2' ? 'R2' : st === 'blomp' ? 'Blomp' : String(st);
+  const sn = st => st === 'b2' ? 'B2' : st === 'r2' ? 'R2' : st === 'koofr' ? 'Koofr' : st === 'blomp' ? 'Blomp' : String(st);
   const sts = c.stores || {};
-  const names = sts.r2 ? ['b2', 'r2', 'blomp'] : ['b2', 'blomp'];   // R2 は門番が調べたときだけ出す
+  const names = ['b2', 'r2', 'koofr', 'blomp'].filter(st => st === 'b2' || st === 'blomp' || sts[st]);   // R2・Koofr は門番が調べたときだけ出す
   const cnt = st => sts[st] && sts[st].ok ? `${sn(st)} ${sts[st].n}個` : `${sn(st)} ？`;
   const sec = (title, arr, line) => {
     L.push('', `■${title}（${arr.length}個）`);
@@ -546,6 +554,7 @@ function checkReport(c) {
     else if (!s.upOk) notes.push(`${sn(st)}の途中のアップロードは調べられませんでした（${s.upErr || '理由不明'}）。`);
   }
   if (c.pending) notes.push(`ゴミ箱を空にしたあと消している途中のファイル ${c.pending}個は数えていません。`);
+  if (sts.koofr && sts.koofr.ok) notes.push('Koofrで途中で止まったアップロードは「目録にないファイル」に出ます。');
   if (notes.length) L.push('', ...notes);
   L.push('', '何も消していません。');
   return L.join('\n');
