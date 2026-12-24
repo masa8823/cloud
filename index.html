@@ -172,7 +172,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.9';
+const APP_VER = '1.10';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -272,8 +272,14 @@ async function retry(fn, n = 3) {
     catch (e) { if (i >= n - 1 || e.message === 'cancel' || (e.status && e.status < 500)) throw e; await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
   }
 }
-const rawUrl = (id, x = '') => `${S.url}/raw/${encodeURIComponent(id)}?k=${encodeURIComponent(S.tok)}${x}`;
-const thumbUrl = id => `${S.url}/thumb/${encodeURIComponent(id)}?k=${encodeURIComponent(S.tok)}`;
+// 写真・動画・PDF・サムネイルのURLには、通行証ではなく、門番が目録といっしょに渡すファイルごとの札を付ける
+// （そのファイルだけ・見るだけ・1日ごと）。日付が変わったら、雲蔵に戻ったときの読み直しで新しい札になる。
+function sigQ(id) {
+  const g = S.ix && S.ix.sig, s = g && g.s && g.s[id];
+  return `?d=${encodeURIComponent(s ? g.d : '0')}&s=${encodeURIComponent(s || '0')}`;
+}
+const rawUrl = (id, x = '') => `${S.url}/raw/${encodeURIComponent(id)}${sigQ(id)}${x}`;
+const thumbUrl = id => `${S.url}/thumb/${encodeURIComponent(id)}${sigQ(id)}`;
 
 // ---------- 目録 ----------
 const all = () => S.ix ? Object.values(S.ix.items) : [];
