@@ -169,7 +169,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.7';
+const APP_VER = '1.8';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -1015,7 +1015,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 
 if (S.url && S.tok) start(); else logout('');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
-window.__cloud = { S, enqueue, render, api };
 }
 </script>
 </body>
