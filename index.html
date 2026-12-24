@@ -172,7 +172,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.12';
+const APP_VER = '1.13';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -401,7 +401,9 @@ function meterRow(label, used, limit, note) {
 }
 function renderMeter() {
   const st = S.ix.storage;
-  const here = k => (st.next || 'blomp') === k ? '新しいファイルはここ' : '';
+  // 印：写真・PDF（門番の next）と動画（nextVideo。門番 ver 11〜）が同じ倉庫なら「新しいファイルはここ」、ちがえば分けて付ける
+  const n = (st && st.next) || 'blomp', v = (st && st.nextVideo) || n;
+  const here = k => n === v ? (k === n ? '新しいファイルはここ' : '') : k === n ? '写真・PDFはここ' : k === v ? '動画はここ' : '';
   $('#meter').innerHTML = st
     ? meterRow('B2', st.b2, st.b2Limit) + (st.r2Limit ? meterRow('R2', st.r2, st.r2Limit, here('r2')) : '')
       + (st.koofrLimit ? meterRow('Koofr', st.koofr, st.koofrLimit, here('koofr')) : '') + meterRow('Blomp', st.blomp, st.blompLimit, here('blomp'))
@@ -506,8 +508,10 @@ function backupLine(bk) {
   const kf = 'kf' in bk ? `Koofr ${bk.kf ? '○' : '×'}・` : '';
   return `目録の控え：${m}/${d}（B2 ${bk.b2 ? '○' : '×'}・${r2}${kf}Blomp ${bk.bl ? '○' : '×'}）`;
 }
-function storageLines(st) {   // 設定の画面の倉庫ごとの行。「今ここに入れる」は門番の next が指す倉庫
-  const now = k => (st.next || 'blomp') === k ? '（新規・今ここに入れる）' : '（新規）';
+function storageLines(st) {   // 設定の画面の倉庫ごとの行。「今ここに入れる」は門番の next（動画は nextVideo）が指す倉庫
+  const n = st.next || 'blomp', v = st.nextVideo || n;
+  const now = k => n === v ? (k === n ? '（新規・今ここに入れる）' : '（新規）')
+    : k === n ? '（新規・写真・PDFはここ）' : k === v ? '（新規・動画はここ）' : '（新規）';
   const row = (name, used, limit) => '\n' + name + ' ' + fmtSize(used) + ' / ' + fmtSize(limit);
   return row('B2（既存）', st.b2, st.b2Limit) + (st.r2Limit ? row('R2' + now('r2'), st.r2, st.r2Limit) : '')
     + (st.koofrLimit ? row('Koofr' + now('koofr'), st.koofr, st.koofrLimit) : '') + row('Blomp' + now('blomp'), st.blomp, st.blompLimit);
