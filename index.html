@@ -168,7 +168,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.5.1';
+const APP_VER = '1.6';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -478,9 +478,14 @@ function sortSheet() {
     fn: () => { S.sort = { k, d }; LS.setItem('cl:sort', JSON.stringify(S.sort)); renderList(); }
   })));
 }
+function backupLine(bk) {
+  if (!bk || !/^\d{4}-\d\d-\d\d$/.test(bk.d || '')) return '目録の控え：まだありません';
+  const [, m, d] = bk.d.split('-').map(Number);
+  return `目録の控え：${m}/${d}（B2 ${bk.b2 ? '○' : '×'}・Blomp ${bk.bl ? '○' : '×'}）`;
+}
 function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
-  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}`, [
+  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}\n${backupLine(S.ix.backup)}`, [
     { t: '目録を読み込み直す', fn: () => reload() },
     { t: 'ログアウト', red: true, fn: () => logout('') }
   ]);
