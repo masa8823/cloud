@@ -59,8 +59,11 @@ input{font:16px var(--font);color:var(--ink)}
 .pb span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 .meter{padding:8px 16px 8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .meter .pb{height:5px}
-.meter.hi .pb span{background:#FF9500}
-.meter.full .pb span{background:var(--red)}
+.meter .mrow+.mrow{margin-top:6px}
+.meter .mt{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.meter .ml{display:inline-block;min-width:3.4em}
+.meter .mrow.hi .pb span{background:#FF9500}
+.meter .mrow.full .pb span{background:var(--red)}
 .bar{display:flex;justify-content:space-around;border-top:1px solid var(--line);background:var(--bar);padding-bottom:env(safe-area-inset-bottom)}
 .bar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;color:#8E8E93;min-height:52px}
 .bar button.on{color:var(--accent)}
@@ -147,7 +150,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
  <label class="srch" id="srch"><svg><use href="#mag"/></svg><input id="q" type="search" placeholder="検索" autocomplete="off" enterkeyhint="search"></label>
  <div id="list"></div>
  <div id="upl" hidden><div class="r"><span id="uTx"></span><button id="uStop">中止</button></div><div class="pb"><span id="uPb"></span></div></div>
- <div class="meter" id="meter"><span id="mTx"></span><div class="pb"><span id="mPb"></span></div></div>
+ <div class="meter" id="meter"></div>
  <div class="bar" id="bar"></div>
 </div>
 
@@ -169,7 +172,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.8';
+const APP_VER = '1.9';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -380,12 +383,21 @@ function renderBar() {
     b.innerHTML = btn('bFiles', 'foldo', 'ファイル', S.mode === 'files' ? 'on' : '') + btn('bTrash', 'trash', 'ゴミ箱', S.mode === 'trash' ? 'on' : '') + btn('bAdd', 'plus', '追加');
   }
 }
+// 一覧の下：倉庫ごとに「空き ／ 上限」とバー（使った割合。90%でオレンジ、97%で赤）
+function meterRow(label, used, limit, note) {
+  used = Math.max(0, Number(used) || 0); limit = Math.max(0, Number(limit) || 0);
+  const r = limit ? Math.min(1, used / limit) : 1;
+  const cls = 'mrow' + (r >= .97 ? ' full' : r >= .9 ? ' hi' : '');
+  const txt = label
+    ? `<span><span class="ml">${label}</span>空き ${fmtSize(Math.max(0, limit - used))} ／ ${fmtSize(limit)}</span>`
+    : `<span>${fmtSize(used)} / ${fmtSize(limit)}</span>`;
+  return `<div class="${cls}"><div class="mt">${txt}${note ? `<span>${note}</span>` : ''}</div><div class="pb"><span style="width:${(r * 100).toFixed(1)}%"></span></div></div>`;
+}
 function renderMeter() {
-  const u = S.ix.used || 0, l = S.ix.limit || 9.5e9, r = Math.min(1, S.ix.storage ? S.ix.storage.blomp / S.ix.storage.blompLimit : u / l);
-  $('#mTx').textContent = `${fmtSize(u)} / ${fmtSize(l)}`;
-  if (S.ix.storage) $('#mTx').textContent = 'Blomp 空き ' + fmtSize(Math.max(0,S.ix.storage.blompLimit-S.ix.storage.blomp)) + "（単独保存）";
-  $('#mPb').style.width = (r * 100).toFixed(1) + '%';
-  $('#meter').className = 'meter' + (r >= .97 ? ' full' : r >= .9 ? ' hi' : '');
+  const st = S.ix.storage;
+  $('#meter').innerHTML = st
+    ? meterRow('B2', st.b2, st.b2Limit) + meterRow('Blomp', st.blomp, st.blompLimit, '新しいファイルはここ')
+    : meterRow('', S.ix.used || 0, S.ix.limit || 9.5e9);
 }
 
 // ---------- メニュー ----------
