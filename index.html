@@ -172,7 +172,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.10';
+const APP_VER = '1.11';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -401,8 +401,9 @@ function meterRow(label, used, limit, note) {
 }
 function renderMeter() {
   const st = S.ix.storage;
+  const here = k => (st.next || 'blomp') === k ? '新しいファイルはここ' : '';
   $('#meter').innerHTML = st
-    ? meterRow('B2', st.b2, st.b2Limit) + meterRow('Blomp', st.blomp, st.blompLimit, '新しいファイルはここ')
+    ? meterRow('B2', st.b2, st.b2Limit) + (st.r2Limit ? meterRow('R2', st.r2, st.r2Limit, here('r2')) : '') + meterRow('Blomp', st.blomp, st.blompLimit, here('blomp'))
     : meterRow('', S.ix.used || 0, S.ix.limit || 9.5e9);
 }
 
@@ -500,11 +501,12 @@ function sortSheet() {
 function backupLine(bk) {
   if (!bk || !/^\d{4}-\d\d-\d\d$/.test(bk.d || '')) return '目録の控え：まだありません';
   const [, m, d] = bk.d.split('-').map(Number);
-  return `目録の控え：${m}/${d}（B2 ${bk.b2 ? '○' : '×'}・Blomp ${bk.bl ? '○' : '×'}）`;
+  const r2 = 'r2' in bk ? `R2 ${bk.r2 ? '○' : '×'}・` : '';
+  return `目録の控え：${m}/${d}（B2 ${bk.b2 ? '○' : '×'}・${r2}Blomp ${bk.bl ? '○' : '×'}）`;
 }
 function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
-  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}\n${backupLine(S.ix.backup)}`, [
+  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + (S.ix.storage.r2Limit ? '\nR2（新規・先に使う） ' + fmtSize(S.ix.storage.r2) + ' / ' + fmtSize(S.ix.storage.r2Limit) : '') + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}\n${backupLine(S.ix.backup)}`, [
     { t: '目録を読み込み直す', fn: () => reload() },
     { t: '倉庫を点検する', fn: inspectStores },
     { t: 'ログアウト', red: true, fn: () => logout('') }
@@ -515,8 +517,9 @@ function settingsSheet() {
 function fmtMD(t) { const d = new Date(t); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate(); }
 function checkReport(c) {
   const L = [], at = new Date(c.at || Date.now()), p2 = n => String(n).padStart(2, '0');
-  const sn = st => st === 'b2' ? 'B2' : st === 'blomp' ? 'Blomp' : String(st);
+  const sn = st => st === 'b2' ? 'B2' : st === 'r2' ? 'R2' : st === 'blomp' ? 'Blomp' : String(st);
   const sts = c.stores || {};
+  const names = sts.r2 ? ['b2', 'r2', 'blomp'] : ['b2', 'blomp'];   // R2 は門番が調べたときだけ出す
   const cnt = st => sts[st] && sts[st].ok ? `${sn(st)} ${sts[st].n}個` : `${sn(st)} ？`;
   const sec = (title, arr, line) => {
     L.push('', `■${title}（${arr.length}個）`);
@@ -526,8 +529,8 @@ function checkReport(c) {
   };
   const miss = c.missing || [];
   L.push(`倉庫の点検（${at.getMonth() + 1}/${at.getDate()} ${p2(at.getHours())}:${p2(at.getMinutes())}）`);
-  L.push(`目録のファイル ${c.files || 0}個／倉庫 ${cnt('b2')}・${cnt('blomp')}`);
-  const bks = ['b2', 'blomp'].filter(st => sts[st] && sts[st].ok);
+  L.push(`目録のファイル ${c.files || 0}個／倉庫 ${names.map(cnt).join('・')}`);
+  const bks = names.filter(st => sts[st] && sts[st].ok);
   if (bks.length) L.push(`目録の控え ${bks.map(st => `${sn(st)} ${sts[st].backups || 0}個`).join('・')}`);
   sec('目録にないファイル', c.orphans || [], o => `・${sn(o.st)} ${o.k}　${fmtSize(o.s)}　${fmtMD(o.t)}`);
   sec('本体がないファイル', miss.filter(m => m.part === 'f'), m => `・${m.n}（${sn(m.st)} ${m.k}）`);
@@ -537,7 +540,7 @@ function checkReport(c) {
   const diff = c.diff || [];
   if (diff.length) sec('大きさが目録と違うファイル', diff, d => `・${d.n}（${sn(d.st)} ${d.k}）目録 ${Number(d.want).toLocaleString()}バイト／倉庫 ${Number(d.got).toLocaleString()}バイト`);
   const notes = [];
-  for (const st of ['b2', 'blomp']) {
+  for (const st of names) {
     const s = sts[st];
     if (!s || !s.ok) notes.push(`${sn(st)}は調べられませんでした（${(s && s.err) || '理由不明'}）。${sn(st)}の分は比べていません。`);
     else if (!s.upOk) notes.push(`${sn(st)}の途中のアップロードは調べられませんでした（${s.upErr || '理由不明'}）。`);
