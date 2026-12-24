@@ -79,6 +79,7 @@ input{font:16px var(--font);color:var(--ink)}
 #ov{position:absolute;inset:0;background:var(--dim);display:flex;flex-direction:column;justify-content:flex-end;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:20}
 .sh{background:var(--sheet);border-radius:14px;overflow:hidden;margin-top:8px;max-height:70vh;overflow-y:auto;max-width:500px;width:100%;margin-left:auto;margin-right:auto}
 .sh .st{font-size:13px;color:var(--muted);text-align:center;padding:14px 16px;white-space:pre-line;border-bottom:1px solid var(--line)}
+.sh .st.l{text-align:left;font-size:14px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .sh button{display:block;width:100%;min-height:56px;font-size:19px;border-bottom:1px solid var(--line);padding:0 16px}
 .sh button:last-child{border-bottom:0}
 .sh button.red{color:var(--red)}
@@ -168,7 +169,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.6';
+const APP_VER = '1.7';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -391,10 +392,10 @@ function renderMeter() {
 let ovDone = null;
 function openOv(html) { const o = $('#ov'); o.innerHTML = html; o.hidden = false; $('#toast').hidden = true; }
 function closeOv(i) { const o = $('#ov'); o.hidden = true; o.innerHTML = ''; const f = ovDone; ovDone = null; f && f(i); }
-function sheet(title, btns) {
+function sheet(title, btns, o = {}) {
   return new Promise(res => {
     if (ovDone) closeOv(-1);
-    openOv(`<div class="sh">${title ? `<div class="st">${esc(title)}</div>` : ''}${btns.map((b, i) => `<button data-i="${i}" class="${b.red ? 'red' : ''}${b.left ? ' l' : ''}" ${b.dis ? 'disabled' : ''}>${esc(b.t)}</button>`).join('')}</div><div class="sh"><button data-i="-1" class="cx">${btns.length ? 'キャンセル' : '閉じる'}</button></div>`);
+    openOv(`<div class="sh">${title ? `<div class="st${o.left ? ' l' : ''}">${esc(title)}</div>` : ''}${btns.map((b, i) => `<button data-i="${i}" class="${b.red ? 'red' : ''}${b.left ? ' l' : ''}" ${b.dis ? 'disabled' : ''}>${esc(b.t)}</button>`).join('')}</div><div class="sh"><button data-i="-1" class="cx">${esc(o.close || (btns.length ? 'キャンセル' : '閉じる'))}</button></div>`);
     ovDone = i => { if (i >= 0 && btns[i].fn) btns[i].fn(); res(i); };
   });
 }
@@ -487,8 +488,59 @@ function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
   sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}\n${S.ix.storage ? 'B2（既存） ' + fmtSize(S.ix.storage.b2) + ' / ' + fmtSize(S.ix.storage.b2Limit) + '\nBlomp（新規） ' + fmtSize(S.ix.storage.blomp) + ' / ' + fmtSize(S.ix.storage.blompLimit) + '\n自動で二重保存されません。' : 'B2のみ'}\n${backupLine(S.ix.backup)}`, [
     { t: '目録を読み込み直す', fn: () => reload() },
+    { t: '倉庫を点検する', fn: inspectStores },
     { t: 'ログアウト', red: true, fn: () => logout('') }
   ]);
+}
+
+// ---------- 倉庫の点検（門番は読むだけ。何も消さない） ----------
+function fmtMD(t) { const d = new Date(t); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate(); }
+function checkReport(c) {
+  const L = [], at = new Date(c.at || Date.now()), p2 = n => String(n).padStart(2, '0');
+  const sn = st => st === 'b2' ? 'B2' : st === 'blomp' ? 'Blomp' : String(st);
+  const sts = c.stores || {};
+  const cnt = st => sts[st] && sts[st].ok ? `${sn(st)} ${sts[st].n}個` : `${sn(st)} ？`;
+  const sec = (title, arr, line) => {
+    L.push('', `■${title}（${arr.length}個）`);
+    if (!arr.length) L.push('なし');
+    arr.slice(0, 100).forEach(x => L.push(line(x)));
+    if (arr.length > 100) L.push(`ほか ${arr.length - 100}個`);
+  };
+  const miss = c.missing || [];
+  L.push(`倉庫の点検（${at.getMonth() + 1}/${at.getDate()} ${p2(at.getHours())}:${p2(at.getMinutes())}）`);
+  L.push(`目録のファイル ${c.files || 0}個／倉庫 ${cnt('b2')}・${cnt('blomp')}`);
+  const bks = ['b2', 'blomp'].filter(st => sts[st] && sts[st].ok);
+  if (bks.length) L.push(`目録の控え ${bks.map(st => `${sn(st)} ${sts[st].backups || 0}個`).join('・')}`);
+  sec('目録にないファイル', c.orphans || [], o => `・${sn(o.st)} ${o.k}　${fmtSize(o.s)}　${fmtMD(o.t)}`);
+  sec('本体がないファイル', miss.filter(m => m.part === 'f'), m => `・${m.n}（${sn(m.st)} ${m.k}）`);
+  const th = miss.filter(m => m.part !== 'f');
+  if (th.length) sec('サムネイルがないファイル', th, m => `・${m.n}（${sn(m.st)} ${m.k}）`);
+  sec('途中で止まったアップロード', c.uploads || [], u => `・${sn(u.st)} ${u.k}　${fmtMD(u.t)}に開始`);
+  const diff = c.diff || [];
+  if (diff.length) sec('大きさが目録と違うファイル', diff, d => `・${d.n}（${sn(d.st)} ${d.k}）目録 ${Number(d.want).toLocaleString()}バイト／倉庫 ${Number(d.got).toLocaleString()}バイト`);
+  const notes = [];
+  for (const st of ['b2', 'blomp']) {
+    const s = sts[st];
+    if (!s || !s.ok) notes.push(`${sn(st)}は調べられませんでした（${(s && s.err) || '理由不明'}）。${sn(st)}の分は比べていません。`);
+    else if (!s.upOk) notes.push(`${sn(st)}の途中のアップロードは調べられませんでした（${s.upErr || '理由不明'}）。`);
+  }
+  if (c.pending) notes.push(`ゴミ箱を空にしたあと消している途中のファイル ${c.pending}個は数えていません。`);
+  if (notes.length) L.push('', ...notes);
+  L.push('', '何も消していません。');
+  return L.join('\n');
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast('結果をコピーしました'); }
+  catch { toast('コピーできませんでした'); }
+}
+async function inspectStores() {
+  busy('倉庫を点検しています…');
+  let c;
+  try { c = await api('/check'); }
+  catch (e) { busy(''); toast(e.status === 404 ? '門番が古いため点検できません（門番 ver 4 が必要です）' : e.message, 4000); return; }
+  busy('');
+  const text = checkReport(c);
+  sheet(text, [{ t: '結果をコピー', fn: () => copyText(text) }], { left: true, close: '閉じる' });
 }
 function addSheet() {
   if (S.mode === 'trash') { S.mode = 'files'; render(); }
