@@ -172,7 +172,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.13';
+const APP_VER = '1.14';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -516,13 +516,24 @@ function storageLines(st) {   // 設定の画面の倉庫ごとの行。「今�
   return row('B2（既存）', st.b2, st.b2Limit) + (st.r2Limit ? row('R2' + now('r2'), st.r2, st.r2Limit) : '')
     + (st.koofrLimit ? row('Koofr' + now('koofr'), st.koofr, st.koofrLimit) : '') + row('Blomp' + now('blomp'), st.blomp, st.blompLimit);
 }
+const verLine = gv => `雲蔵 Kumogura 版${APP_VER}` + (gv ? ` ／ 門番 ver ${gv}` : '');
+async function gateVer() {   // 門番の版（GET / の ver。通行証は送らない）。わからなければ 0
+  try {
+    const r = await fetch(S.url + '/', { cache: 'no-store' });
+    const j = r.ok ? await r.json() : {};
+    return j.app === 'jisaku-cloud' && Number.isInteger(j.ver) && j.ver > 0 ? j.ver : 0;
+  } catch { return 0; }
+}
 function settingsSheet() {
   let host = S.url; try { host = new URL(S.url).host; } catch { }
-  sheet(`雲蔵 Kumogura 版${APP_VER}\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}${S.ix.storage ? storageLines(S.ix.storage) + '\n自動で二重保存されません。' : '\nB2のみ'}\n${backupLine(S.ix.backup)}`, [
+  const rest = `\n門番: ${host}\n使用 ${fmtSize(S.ix.used)} ／ 上限 ${fmtSize(S.ix.limit)}${S.ix.storage ? storageLines(S.ix.storage) + '\n自動で二重保存されません。' : '\nB2のみ'}\n${backupLine(S.ix.backup)}`;
+  sheet(verLine(0) + rest, [
     { t: '目録を読み込み直す', fn: () => reload() },
     { t: '倉庫を点検する', fn: inspectStores },
     { t: 'ログアウト', red: true, fn: () => logout('') }
   ]);
+  const el = $('.sh .st');   // すぐに開き、門番の版は届いてから1行目に足す（その間に閉じたら何もしない）
+  gateVer().then(gv => { if (gv && el.isConnected) el.textContent = verLine(gv) + rest; });
 }
 
 // ---------- 倉庫の点検（門番は読むだけ。何も消さない） ----------
