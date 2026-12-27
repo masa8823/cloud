@@ -107,8 +107,6 @@ input{font:16px var(--font);color:var(--ink)}
 #busy div{background:var(--sheet);border-radius:14px;padding:20px 24px;font-size:15px;max-width:80vw;text-align:center}
 @media(prefers-reduced-motion:reduce){.pb span{transition:none}}
 #moviePanel{display:flex;align-items:center;gap:8px;padding:0 16px;color:#dedee6;font-size:13px}
-#moviePanel>div{flex:1}#movieBar{display:block;width:100%;height:6px;accent-color:#61baff}
-#movieMode{color:#80caff;font-size:13px}
 #vStage{min-height:0}
 
 :root{--top:env(safe-area-inset-top,0px)}
@@ -158,8 +156,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
  <div class="vt"><button id="vClose">閉じる</button><div id="vName"></div><button id="vInfo" aria-label="情報">情報</button></div>
  <div id="vStage"></div>
  <div id="moviePanel" hidden>
-   <div><span id="movieStatus"></span><progress id="movieBar" max="100" value="0" aria-label="冒頭の先読み"></progress></div>
-   <button id="movieMode" type="button">通常再生に切替</button>
+   <span id="movieStatus"></span>
  </div>
  <div class="vb"><button id="vPrev" aria-label="前へ">‹ 前</button><button id="vSave">保存</button><button id="vDel">削除</button><button id="vNext" aria-label="次へ">次 ›</button></div>
 </div>
@@ -172,7 +169,7 @@ body{position:relative;height:100%;height:var(--view-height,100dvh)}
 
 <script>
 {
-const APP_VER = '1.14';
+const APP_VER = '1.15';
 const $ = s => document.querySelector(s);
 // Keep overlays and content in the same coordinate system after rotation.
 {
@@ -824,79 +821,39 @@ function capturePreview(v,it,closed) {
   function stop(){ events.forEach(e=>v.removeEventListener(e,sample)); }
   events.forEach(e=>v.addEventListener(e,sample));
 }
-function playOriginal(st,it) {
+function playOriginal(st,it) {   // 動画は門番のURLをそのままプレイヤーに渡す（1.15〜。先読み再生は iPhone で遅かったのでやめた）
   const src = rawUrl(it.id);
-  const panel = $('#moviePanel'), label = $('#movieStatus'), bar = $('#movieBar');
-  const button = $('#movieMode');
+  const panel = $('#moviePanel'), label = $('#movieStatus');
   st.innerHTML = '<video controls playsinline preload="metadata" aria-label="動画"></video>';
   const v = st.querySelector('video');
-  let port, timer, beat, closed=false, direct=false, warmPct=0;
+  let closed=false;
   capturePreview(v,it,()=>closed);
-  panel.hidden=false; button.hidden=false; bar.hidden=false; bar.value=0;
-  button.textContent='通常再生に切替';
-  label.textContent='先読みを準備中…';
-  function disconnect() {
-    clearTimeout(timer); clearInterval(beat);
-    if(port) {port.onmessage=null;port.postMessage('close');port.close();port=null;}
-  }
+  panel.hidden=false;
+  label.textContent='▶ で再生';
   stopMovie=()=>{
-    closed=true; disconnect(); button.onclick=null; panel.hidden=true;
+    closed=true; panel.hidden=true;
     v.pause(); v.removeAttribute('src'); v.load();
     stopMovie=()=>{};
   };
-  function nativeMode() {
-    if(closed || direct)return;
-    const at=v.currentTime;
-    direct=true; disconnect(); button.hidden=true; bar.hidden=true;
-    label.textContent='通常再生 • 再生ボタンを押してください';
-    if(at>0)v.addEventListener('loadedmetadata',()=>{if(!closed)v.currentTime=at;},{once:true});
-    v.crossOrigin='anonymous'; v.src=src; v.load();
-  }
-  button.onclick=nativeMode;
-  for (const name of ['play','pause','ended']) {
-    v.addEventListener(name,()=>port?.postMessage(v.paused || v.ended ? 'pause' : 'play'));
-  }
   function report() {
-    if(closed || v.error || (!direct && warmPct<100 && v.paused && !v.currentTime))return;
+    if(closed || v.error)return;
     let ahead=0;
     for(let i=0;i<v.buffered.length;i++)
       if(v.buffered.start(i)<=v.currentTime+0.05 && v.buffered.end(i)>=v.currentTime)
         ahead=v.buffered.end(i)-v.currentTime;
-    const mode=direct?'通常再生':'先読み再生';
-    label.textContent=v.ended?'再生終了':mode+' • '+(v.paused && !v.currentTime?'▶ で再生':
-      v.readyState<3 && !v.paused?'読み込み中…':Math.floor(ahead)+'秒先まで読込済み');
-    if(warmPct===100 || direct || !v.paused)bar.hidden=true;
+    label.textContent=v.ended?'再生終了':v.paused && !v.currentTime?'▶ で再生':
+      v.readyState<3 && !v.paused?'読み込み中…':Math.floor(ahead)+'秒先まで読込済み';
   }
-  for(const name of ['waiting','playing','timeupdate','progress','ended','loadedmetadata'])
+  for(const name of ['play','waiting','playing','timeupdate','progress','ended','loadedmetadata'])
     v.addEventListener(name,report);
-  v.onerror=()=>{
+  v.onerror=()=>{   // 1回だけ、crossorigin なしで続きの位置から読み直す
     if(closed)return;
-    if(!direct)nativeMode();else if(v.hasAttribute('crossorigin')) {v.removeAttribute('crossorigin');v.src=src;v.load();} else label.textContent='再生できません。開き直してください';
+    if(!v.hasAttribute('crossorigin')) {label.textContent='再生できません。開き直してください';return;}
+    const at=v.currentTime;
+    if(at>0)v.addEventListener('loadedmetadata',()=>{if(!closed)v.currentTime=at;},{once:true});
+    v.removeAttribute('crossorigin'); v.src=src; v.load();
   };
-  const sw=navigator.serviceWorker?.controller;
-  if(!sw || !it.s || !window.MessageChannel || !window.ReadableStream) return nativeMode();
-  const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-  const ch=new MessageChannel();port=ch.port1;
-  let url;
-  timer=setTimeout(nativeMode,2500);
-  port.onmessage=({data})=>{
-    if(closed || direct)return;
-    if(data.failed)return nativeMode();
-    if(data.url){
-      url=data.url;clearTimeout(timer);timer=setTimeout(nativeMode,22000);
-      v.src=url;v.load();
-      beat=setInterval(()=>port?.postMessage('active'),45000);
-      label.textContent='冒頭を先読み中 0%';
-    }
-    if(url && data.percent){
-      warmPct=data.percent;bar.value=warmPct;
-      clearTimeout(timer);
-      if(v.paused && !v.currentTime)label.textContent='冒頭を先読み中 '+warmPct+'% • ▶ で再生';
-      if(warmPct===100)report();
-    }
-  };
-  try {sw.postMessage({type:'kumogura-video-13',key,src,size:it.s,mime:it.m},[ch.port2]);}
-  catch {nativeMode();}
+  v.crossOrigin='anonymous'; v.src=src; v.load();   // crossorigin は一覧のサムネイル（capturePreview）を作るため
 }
 function showV() {
   stopMovie();
